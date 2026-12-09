@@ -227,7 +227,7 @@ class RazorpayGateway extends AbstractPaymentGateway
    
         return [
             'title'       => __('Webhook URL', 'razorpay-for-fluent-cart'),
-            'webhook_url' => esc_url($webhook_url),
+            'webhook_url' => esc_url_raw($webhook_url),
             'description' => __('Configure this webhook URL with secret in your Razorpay Dashboard.', 'razorpay-for-fluent-cart'),
             'steps'       => [
                 'title' => __('How to configure?', 'razorpay-for-fluent-cart'),
