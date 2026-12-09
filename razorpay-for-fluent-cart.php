@@ -99,7 +99,7 @@ add_action('plugins_loaded', function() {
      * Plugin Updater
      */
     new \RazorpayFluentCart\PluginManager\Updater(
-        'https://fluentcart.com/',
+        'https://api.fluentcart.com/addons',
         RAZORPAY_FC_PLUGIN_FILE,
         array(
             'version'           => RAZORPAY_FC_VERSION,
