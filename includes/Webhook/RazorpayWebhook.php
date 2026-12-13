@@ -930,6 +930,7 @@ class RazorpayWebhook
                 $transaction = OrderTransaction::query()
                     ->where('vendor_charge_id', $refundPaymentId)
                     ->where('payment_method', 'razorpay')
+                    ->whereIn('status', [Status::TRANSACTION_SUCCEEDED, Status::TRANSACTION_REFUNDED])
                     ->first();
                 if ($transaction) {
                     $order = Order::query()->find($transaction->order_id);

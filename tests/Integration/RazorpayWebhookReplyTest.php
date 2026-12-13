@@ -140,6 +140,28 @@ class RazorpayWebhookReplyTest extends WPTestCase
         $this->assertSame($order->id, (int) $refund->order_id);
     }
 
+    public function test_a_refund_without_notes_for_an_authorized_payment_is_not_recorded(): void
+    {
+        list(, $transaction) = $this->pendingOrder();
+        $paymentId = 'pay_' . wp_generate_password(10, false);
+        $refundId = 'rfnd_' . wp_generate_password(10, false);
+        $transaction->update(['status' => 'authorized', 'vendor_charge_id' => $paymentId]);
+
+        $reply = $this->deliver([
+            'event'   => 'refund.processed',
+            'payload' => [
+                'payment' => ['entity' => ['id' => $paymentId, 'notes' => []]],
+                'refund'  => ['entity' => [
+                    'id' => $refundId, 'payment_id' => $paymentId, 'amount' => 500,
+                    'currency' => 'INR', 'status' => 'processed', 'notes' => [],
+                ]],
+            ],
+        ]);
+
+        $this->assertSame(200, $reply[0]);
+        $this->assertNull(OrderTransaction::query()->where('vendor_charge_id', $refundId)->first());
+    }
+
     public function test_a_refund_before_our_payment_is_confirmed_asks_razorpay_to_retry(): void
     {
         list($order, $transaction) = $this->pendingOrder();
