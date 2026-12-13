@@ -48,68 +48,59 @@ class RazorpayWebhook
         $payload = $this->getWebhookPayload();
         
         if (is_wp_error($payload)) {
-            http_response_code(400);
-            exit('Not valid payload');
+            $this->sendResponse(400, 'Not valid payload');
         }
 
         $data = json_decode($payload, true);
-        
+
         if (json_last_error() !== JSON_ERROR_NONE) {
-            http_response_code(400);
-            exit('Invalid JSON payload');
+            $this->sendResponse(400, 'Invalid JSON payload');
         }
 
 
         $byPassSignatureVerification = apply_filters('razorpay_fc/by_pass_signature_verification', false);
         if (!$byPassSignatureVerification) {
             if (!$this->verifySignature($payload)) {
-                http_response_code(401);
-                exit('Invalid signature / Verification failed');
+                $this->sendResponse(401, 'Invalid signature / Verification failed');
             }
         }
 
         $event = Arr::get($data, 'event');
-        
+
         if (!$event) {
-            http_response_code(400);
-            exit('Event type not found');
+            $this->sendResponse(400, 'Event type not found');
         }
 
+        $eventAction = str_replace('.', '_', $event);
+
+        if (!has_action('fluent_cart/payments/razorpay/webhook_' . $eventAction)) {
+            fluent_cart_add_log(
+                'Razorpay Webhook - Unhandled Event',
+                sprintf('Event type: %s', $event),
+                'info'
+            );
+
+            $this->sendResponse(200, 'Webhook received but not handled');
+        }
 
         // For subscription events and invoice.paid (subscription renewals), we may not have an order initially
         $isSubscriptionEvent = strpos($event, 'subscription.') === 0 || $event === 'invoice.paid';
         $order = $this->getFluentCartOrder($data);
 
         if (!$order && !$isSubscriptionEvent) {
-            http_response_code(404);
-            exit('Order not found');
+            $this->sendResponse(200, 'Order not found in FluentCart');
         }
 
-        $eventAction = str_replace('.', '_', $event);
+        do_action('fluent_cart/payments/razorpay/webhook_' . $eventAction, [
+            'payload' => Arr::get($data, 'payload'),
+            'order'   => $order,
+            'event'   => $event
+        ]);
 
-        // Check if we have a handler for this event
-        if (has_action('fluent_cart/payments/razorpay/webhook_' . $eventAction)) {
-            do_action('fluent_cart/payments/razorpay/webhook_' . $eventAction, [
-                'payload' => Arr::get($data, 'payload'),
-                'order'   => $order,
-                'event'   => $event
-            ]);
-
-            $this->sendResponse(200, 'Webhook processed successfully');
-        }
-
-        // Log unhandled webhook
-        fluent_cart_add_log(
-            'Razorpay Webhook - Unhandled Event',
-            sprintf('Event type: %s', $event),
-            'info'
-        );
-
-        http_response_code(200);
-        exit('Webhook received but not handled');
+        $this->sendResponse(200, 'Webhook processed successfully');
     }
 
-    private function getWebhookPayload()
+    protected function getWebhookPayload()
     {
         $input = file_get_contents('php://input');
         
@@ -203,7 +194,7 @@ class RazorpayWebhook
         $transaction = $this->findTransactionByPayment($razorpayPayment);
 
         if (!$transaction) {
-            $this->sendResponse(404, 'Transaction not found');
+            $this->sendResponse(200, 'Transaction not found in FluentCart');
         }
 
         if ($transaction->status == Status::TRANSACTION_SUCCEEDED) {
@@ -235,7 +226,7 @@ class RazorpayWebhook
             $razorpayPayment = RazorpayAPI::createRazorpayObject('payments/' . $paymentId . '/capture', $captureData);
 
             if (is_wp_error($razorpayPayment)) {
-                $this->sendResponse(500, 'Failed to capture payment');
+                $this->sendResponse(503, 'Failed to capture payment');
             } else {
                 fluent_cart_add_log(
                     __('Razorpay Payment captured (Webhook)', 'razorpay-for-fluent-cart'),
@@ -303,7 +294,7 @@ class RazorpayWebhook
         $transaction = $this->findTransactionByPayment($razorpayPayment);
 
         if (!$transaction) {
-            $this->sendResponse(404, 'Transaction not found');
+            $this->sendResponse(200, 'Transaction not found in FluentCart');
         }
 
         $oldStatus = $transaction->status;
@@ -353,7 +344,12 @@ class RazorpayWebhook
            
 
         if (!$parentTransaction) {
-            $this->sendResponse(404, 'Parent transaction not found for payment: ' . $paymentId);
+            $pendingTransaction = $this->findTransactionByPayment(Arr::get($data, 'payload.payment.entity', []));
+            if ($pendingTransaction && $pendingTransaction->status !== Status::TRANSACTION_SUCCEEDED) {
+                $this->sendResponse(503, 'Payment not confirmed yet for refund: ' . $refundId);
+            }
+
+            $this->sendResponse(200,'Parent transaction not found in FluentCart for payment: ' . $paymentId);
         }
 
         // Create refund transaction
