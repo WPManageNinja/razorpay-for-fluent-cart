@@ -119,21 +119,23 @@ class RazorpayWebhookReplyTest extends WPTestCase
     public function test_a_refund_without_notes_is_matched_by_its_payment(): void
     {
         list($order, $transaction) = $this->pendingOrder();
-        $transaction->update(['status' => 'succeeded', 'vendor_charge_id' => 'pay_renewal']);
+        $paymentId = 'pay_' . wp_generate_password(10, false);
+        $refundId = 'rfnd_' . wp_generate_password(10, false);
+        $transaction->update(['status' => 'succeeded', 'vendor_charge_id' => $paymentId]);
 
         $reply = $this->deliver([
             'event'   => 'refund.processed',
             'payload' => [
-                'payment' => ['entity' => ['id' => 'pay_renewal', 'notes' => []]],
+                'payment' => ['entity' => ['id' => $paymentId, 'notes' => []]],
                 'refund'  => ['entity' => [
-                    'id' => 'rfnd_renewal', 'payment_id' => 'pay_renewal', 'amount' => 500,
+                    'id' => $refundId, 'payment_id' => $paymentId, 'amount' => 500,
                     'currency' => 'INR', 'status' => 'processed', 'notes' => [],
                 ]],
             ],
         ]);
 
         $this->assertSame(200, $reply[0]);
-        $refund = OrderTransaction::query()->where('vendor_charge_id', 'rfnd_renewal')->first();
+        $refund = OrderTransaction::query()->where('vendor_charge_id', $refundId)->first();
         $this->assertNotNull($refund);
         $this->assertSame($order->id, (int) $refund->order_id);
     }
