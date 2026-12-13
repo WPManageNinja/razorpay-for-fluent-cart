@@ -924,6 +924,19 @@ class RazorpayWebhook
             }
         }
 
+        if (!$order) {
+            $refundPaymentId = Arr::get($data, 'payload.refund.entity.payment_id');
+            if ($refundPaymentId) {
+                $transaction = OrderTransaction::query()
+                    ->where('vendor_charge_id', $refundPaymentId)
+                    ->where('payment_method', 'razorpay')
+                    ->first();
+                if ($transaction) {
+                    $order = Order::query()->find($transaction->order_id);
+                }
+            }
+        }
+
         // For invoice.paid webhook - use subscription_id from invoice entity
         if (!$order) {
             $razorpaySubscriptionId = Arr::get($data, 'payload.invoice.entity.subscription_id');
