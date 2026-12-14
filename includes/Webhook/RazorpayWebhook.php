@@ -68,7 +68,7 @@ class RazorpayWebhook
         $event = Arr::get($data, 'event');
 
         if (!$event) {
-            $this->sendResponse(400, 'Event type not found');
+            $this->sendResponse(200, 'Event type not found');
         }
 
         $eventAction = str_replace('.', '_', $event);
@@ -129,7 +129,7 @@ class RazorpayWebhook
         $paymentId = Arr::get($razorpayPayment, 'id');
         
         if (!$paymentId) {
-            $this->sendResponse(400, 'Payment ID not found');
+            $this->sendResponse(200, 'Payment ID not found');
         }
 
         // Check if this is from an invoice (subscription payment)
@@ -178,7 +178,7 @@ class RazorpayWebhook
         $paymentId = Arr::get($razorpayPayment, 'id');
 
         if (!$paymentId) {
-            $this->sendResponse(400, 'Payment ID not found');
+            $this->sendResponse(200, 'Payment ID not found');
         }
 
         // Check if this is from an invoice (subscription payment)
@@ -277,7 +277,7 @@ class RazorpayWebhook
         $order = Arr::get($data, 'order');
 
         if (!$paymentId) {
-            $this->sendResponse(400, 'Payment ID not found');
+            $this->sendResponse(200, 'Payment ID not found');
         }
 
         // Check if this is from an invoice (subscription payment)
@@ -334,7 +334,7 @@ class RazorpayWebhook
         $status = Arr::get($refund, 'status');
 
         if (!$refundId || !$paymentId) {
-            $this->sendResponse(400, 'Refund or Payment ID not found');
+            $this->sendResponse(200, 'Refund or Payment ID not found');
         }
 
         // Find parent transaction by payment ID

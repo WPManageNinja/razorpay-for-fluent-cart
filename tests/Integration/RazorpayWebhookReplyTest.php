@@ -66,6 +66,13 @@ class RazorpayWebhookReplyTest extends WPTestCase
         $this->assertSame([200, 'Webhook received but not handled'], $reply);
     }
 
+    public function test_a_signed_body_without_an_event_is_acknowledged(): void
+    {
+        $reply = $this->deliver(['payload' => []]);
+
+        $this->assertSame(200, $reply[0]);
+    }
+
     public function test_a_payment_from_outside_fluentcart_is_acknowledged_and_writes_nothing(): void
     {
         $before = OrderTransaction::query()->count();
