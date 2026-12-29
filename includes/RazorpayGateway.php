@@ -261,7 +261,7 @@ class RazorpayGateway extends AbstractPaymentGateway
         
         return [
             'notice' => [
-                'value' => $this->renderStoreModeNotice(),
+                'value' => $this->renderStoreModeNotice() . $this->renderWebhookSecretNotice(),
                 'label' => __('Store Mode notice', 'razorpay-for-fluent-cart'),
                 'type'  => 'notice'
             ],
@@ -342,6 +342,20 @@ class RazorpayGateway extends AbstractPaymentGateway
                 'type'  => 'html_attr'
             ],
         ];
+    }
+
+    private function renderWebhookSecretNotice(): string
+    {
+        $secret = $this->settings->getWebhookSecret();
+
+        if (is_string($secret) && trim($secret) !== '') {
+            return '';
+        }
+
+        return '<div class="mt-5"><span class="text-warning-500"><strong>'
+            . esc_html__('Webhook secret missing.', 'razorpay-for-fluent-cart') . '</strong> '
+            . esc_html__('Razorpay webhooks are rejected until you add it. Use the same secret in Razorpay and here.', 'razorpay-for-fluent-cart')
+            . '</span></div>';
     }
 
     public function testConnection(string $mode)
