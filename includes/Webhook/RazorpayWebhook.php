@@ -60,12 +60,8 @@ class RazorpayWebhook
         }
 
 
-        $byPassSignatureVerification = apply_filters('razorpay_fc/by_pass_signature_verification', false);
-        if (!$byPassSignatureVerification) {
-            if (!$this->verifySignature($payload)) {
-                http_response_code(401);
-                exit('Invalid signature / Verification failed');
-            }
+        if (!$this->verifySignature($payload)) {
+            $this->sendResponse(401, 'Invalid signature / Verification failed');
         }
 
         $event = Arr::get($data, 'event');
@@ -109,7 +105,7 @@ class RazorpayWebhook
         exit('Webhook received but not handled');
     }
 
-    private function getWebhookPayload()
+    protected function getWebhookPayload()
     {
         $input = file_get_contents('php://input');
         
@@ -450,9 +446,13 @@ class RazorpayWebhook
         }
 
         $webhookSecret = (new RazorpaySettingsBase())->getWebhookSecret('current');
-        $message = $payload;
 
-        $expectedSignature = hash_hmac('sha256', $message, $webhookSecret);
+        // An empty HMAC key is public knowledge: anyone could sign a valid event.
+        if (!is_string($webhookSecret) || trim($webhookSecret) === '') {
+            return false;
+        }
+
+        $expectedSignature = hash_hmac('sha256', $payload, $webhookSecret);
 
         return hash_equals(strtolower($expectedSignature), strtolower($signature));
     }
