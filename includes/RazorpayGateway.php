@@ -10,6 +10,7 @@ use FluentCart\Framework\Support\Arr;
 use FluentCart\App\Services\Payments\PaymentInstance;
 use FluentCart\App\Services\PluginInstaller\PaymentAddonManager;
 use FluentCart\App\Modules\PaymentMethods\Core\AbstractPaymentGateway;
+use RazorpayFluentCart\API\RazorpayAPI;
 use RazorpayFluentCart\Subscription\RazorpaySubscriptions;
 use RazorpayFluentCart\Subscription\RazorpaySubscriptionProcessor;
 
@@ -77,6 +78,156 @@ class RazorpayGateway extends AbstractPaymentGateway
         add_filter('fluent_cart/payment_methods/razorpay_settings', [$this, 'getSettings'], 10, 2);
 
         (new Confirmations\RazorpayConfirmations())->init();
+
+        add_filter('fluent_cart/order/can_auto_cancel', [$this, 'confirmAutoCancel'], 10, 2);
+    }
+
+    /**
+     * Core cancels an unpaid order only when this returns true.
+     */
+    public function confirmAutoCancel($canCancel, $args)
+    {
+        if (Arr::get($args, 'order')->payment_method !== $this->methodSlug) {
+            return $canCancel;
+        }
+
+        $transactions = Arr::get($args, 'transactions', []);
+
+        foreach ($transactions as $transaction) {
+            if ($transaction->payment_method !== $this->methodSlug || !$this->isCheckoutClosed($transaction)) {
+                return false;
+            }
+        }
+
+        return count($transactions) > 0;
+    }
+
+    private function isCheckoutClosed(OrderTransaction $transaction): bool
+    {
+        $mode = $transaction->payment_mode;
+        $checkoutIds = Arr::get($transaction->meta ?: [], 'razorpay_checkout_ids', []);
+        $currentId = (string) $transaction->vendor_charge_id;
+
+        if (!in_array($mode, ['test', 'live'], true) || !$checkoutIds || !isset($checkoutIds[$currentId])) {
+            return false;
+        }
+
+        foreach ($checkoutIds as $id => $payableUntil) {
+            if (!$payableUntil || !$this->isLateAuthorizationOver($payableUntil)) {
+                return false;
+            }
+        }
+
+        foreach (array_keys($checkoutIds) as $id) {
+            if (preg_match('/^order_[a-zA-Z0-9]+$/', $id)) {
+                $isClosed = $this->isRemoteOrderClosed($id, $mode);
+            } elseif (preg_match('/^sub_[a-zA-Z0-9]+$/', $id)) {
+                $isClosed = $this->isRemoteSubscriptionClosed($id, $mode);
+            } else {
+                $isClosed = false;
+            }
+
+            if (!$isClosed) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isLateAuthorizationOver($timestamp): bool
+    {
+        return time() > (int) $timestamp + RazorpayHelper::LATE_AUTHORIZATION_WINDOW;
+    }
+
+    /**
+     * Razorpay orders never expire, so closed means the popup limit has passed and every
+     * payment tried on the order has failed for good.
+     */
+    private function isRemoteOrderClosed($orderId, $mode): bool
+    {
+        $order = RazorpayAPI::getRazorpayObject('orders/' . $orderId, [], $mode);
+
+        if (!is_array($order) || Arr::get($order, 'id') !== $orderId) {
+            return false;
+        }
+
+        $attempts = Arr::get($order, 'attempts');
+
+        if (
+            !in_array(Arr::get($order, 'status'), ['created', 'attempted'], true)
+            || Arr::get($order, 'amount_paid') !== 0
+            || !is_int($attempts)
+        ) {
+            return false;
+        }
+
+        $payments = RazorpayAPI::getRazorpayObject('orders/' . $orderId . '/payments', [], $mode);
+        $items = is_array($payments) ? Arr::get($payments, 'items') : null;
+
+        // Fewer payments than attempts: one is still open or was left out of the list.
+        if (!is_array($items) || count($items) < $attempts) {
+            return false;
+        }
+
+        if (!$items && Arr::get($order, 'status') === 'attempted') {
+            return false;
+        }
+
+        foreach ($items as $payment) {
+            $createdAt = (int) Arr::get($payment, 'created_at', 0);
+
+            if (
+                Arr::get($payment, 'status') !== 'failed'
+                || Arr::get($payment, 'order_id') !== $orderId
+                || !$createdAt
+                || !$this->isLateAuthorizationOver($createdAt)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private function isRemoteSubscriptionClosed($subscriptionId, $mode): bool
+    {
+        $subscription = RazorpayAPI::getRazorpayObject('subscriptions/' . $subscriptionId, [], $mode);
+
+        if (
+            !is_array($subscription)
+            || Arr::get($subscription, 'id') !== $subscriptionId
+            || !in_array(Arr::get($subscription, 'status'), ['cancelled', 'expired'], true)
+            || Arr::get($subscription, 'paid_count') !== 0
+        ) {
+            return false;
+        }
+
+        // paid_count leaves out an upfront payment, and its invoice is not guaranteed, so a
+        // cancelled subscription that had one may have been paid.
+        if (Arr::get($subscription, 'status') === 'cancelled' && Arr::get($subscription, 'notes.has_upfront_payment')) {
+            return false;
+        }
+
+        $invoices = RazorpayAPI::getRazorpayObject('invoices', ['subscription_id' => $subscriptionId], $mode);
+        $items = is_array($invoices) ? Arr::get($invoices, 'items') : null;
+
+        if (!is_array($items)) {
+            return false;
+        }
+
+        foreach ($items as $invoice) {
+            if (
+                Arr::get($invoice, 'subscription_id') !== $subscriptionId
+                || Arr::get($invoice, 'payment_id')
+                || Arr::get($invoice, 'amount_paid')
+                || in_array(Arr::get($invoice, 'status'), ['paid', 'partially_paid'], true)
+            ) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     public function makePaymentFromPaymentInstance(PaymentInstance $paymentInstance)
@@ -145,7 +296,7 @@ class RazorpayGateway extends AbstractPaymentGateway
             [
                 'handle' => 'fluent-cart-razorpay-custom',
                 'src' => RAZORPAY_FC_PLUGIN_URL . 'assets/razorpay-checkout.js',
-                'version' => RAZORPAY_FC_VERSION,
+                'version' => RAZORPAY_FC_VERSION . '.' . filemtime(RAZORPAY_FC_PLUGIN_DIR . 'assets/razorpay-checkout.js'),
                 'deps' => ['fluent-cart-razorpay-checkout']
             ]
         ];

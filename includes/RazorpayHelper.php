@@ -4,6 +4,7 @@ namespace RazorpayFluentCart;
 
 use FluentCart\App\Helpers\Status;
 use FluentCart\Api\CurrencySettings;
+use FluentCart\App\Models\OrderTransaction;
 use FluentCart\Framework\Support\Arr;
 use RazorpayFluentCart\API\RazorpayAPI;
 
@@ -14,6 +15,14 @@ class RazorpayHelper
     ];
 
     const THREE_DECIMAL_CURRENCIES = ['BHD', 'IQD', 'JOD', 'KWD', 'OMR', 'TND'];
+
+    // How long a buyer can pay one checkout: the one-time popup timeout, and expire_by on a
+    // subscription that starts immediately.
+    const CHECKOUT_LIFETIME = DAY_IN_SECONDS;
+
+    // Razorpay polls the bank for 3 days, so a failed payment can still turn authorized.
+    // https://razorpay.com/docs/payments/payments/late-authorisation/
+    const LATE_AUTHORIZATION_WINDOW = 3 * DAY_IN_SECONDS;
 
     public static function getFctStatusFromRazorpayStatus($status)
     {
@@ -117,6 +126,32 @@ class RazorpayHelper
         ];
 
         return $intervals[$billingInterval] ?? (30 * DAY_IN_SECONDS);
+    }
+
+    /**
+     * Saves every Razorpay order and subscription id the transaction was given, with the
+     * time until which it can be paid. 0 means that time is unknown.
+     */
+    public static function trackCheckoutId(OrderTransaction $transaction, $id, $payableUntil, $replacedId = '')
+    {
+        // The model can be older than the API call before this, so a webhook may have written meta since.
+        $fresh = OrderTransaction::query()->find($transaction->id);
+        $meta = ($fresh ? $fresh->meta : $transaction->meta) ?: [];
+        $checkoutIds = Arr::get($meta, 'razorpay_checkout_ids', []);
+
+        $previousId = (string) $transaction->vendor_charge_id;
+        if ($previousId && !isset($checkoutIds[$previousId])) {
+            $checkoutIds[$previousId] = 0;
+        }
+
+        unset($checkoutIds[$replacedId]);
+
+        if ($id) {
+            $checkoutIds[$id] = (int) $payableUntil;
+        }
+
+        $meta['razorpay_checkout_ids'] = $checkoutIds;
+        $transaction->update(['meta' => $meta]);
     }
 
     public static function createOrGetRazorpayCustomer($fcCustomer)

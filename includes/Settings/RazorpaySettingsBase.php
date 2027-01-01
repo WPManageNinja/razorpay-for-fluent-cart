@@ -110,10 +110,8 @@ class RazorpaySettingsBase extends BaseGatewaySettings
         }
     }
 
-    public function getApiKeys()
+    public function getApiKeys($mode = 'current')
     {
-        $mode = $this->getMode();
-        
         $apiKey = $this->getApiKey($mode);
         $apiSecret = $this->getKeySecret($mode);
         

@@ -248,6 +248,7 @@ class RazorpayCheckout {
                 options.order_id = modalData.order_id;
                 options.amount = modalData.amount;
                 options.currency = modalData.currency;
+                options.timeout = modalData.timeout;
             }
 
             const rzp = new Razorpay(options);

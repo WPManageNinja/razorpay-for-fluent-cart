@@ -34,7 +34,7 @@ class RazorpayAPI
     /**
      * Make API request to Razorpay
      */
-    private static function request($endpoint, $method = 'GET', $data = [])
+    private static function request($endpoint, $method = 'GET', $data = [], $mode = 'current')
     {
         if (empty($endpoint) || !is_string($endpoint)) {
             return new \WP_Error('invalid_endpoint', 'Invalid API endpoint provided');
@@ -46,8 +46,11 @@ class RazorpayAPI
             return new \WP_Error('invalid_method', 'Invalid HTTP method');
         }
 
-        $keys = self::getSettings()->getApiKeys();
-        $mode = self::getSettings()->getMode();
+        if ($mode === 'current' || !$mode) {
+            $mode = self::getSettings()->getMode();
+        }
+
+        $keys = self::getSettings()->getApiKeys($mode);
         
         // Validate keys are not empty
         if (empty($keys['api_key']) || empty($keys['api_secret'])) {
@@ -157,9 +160,9 @@ class RazorpayAPI
     /**
      * Get Razorpay object (for GET requests)
      */
-    public static function getRazorpayObject($endpoint, $params = [])
+    public static function getRazorpayObject($endpoint, $params = [], $mode = 'current')
     {
-        return self::request($endpoint, 'GET', $params);
+        return self::request($endpoint, 'GET', $params, $mode);
     }
 
     /**
