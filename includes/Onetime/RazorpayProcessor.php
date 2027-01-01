@@ -55,6 +55,8 @@ class RazorpayProcessor
             return $razorpayOrder;
         }
 
+        RazorpayHelper::trackCheckoutId($transaction, $razorpayOrder['id'], time() + RazorpayHelper::CHECKOUT_LIFETIME);
+
         // Store Razorpay order ID
         $transaction->update([
             'vendor_charge_id' => $razorpayOrder['id'],
@@ -71,6 +73,7 @@ class RazorpayProcessor
             'currency'     => strtoupper($transaction->currency),
             'description'  => $this->getProductName($order),
             'order_id'     => $razorpayOrder['id'],
+            'timeout'      => RazorpayHelper::CHECKOUT_LIFETIME,
             'api_key'      => $settings->getApiKey(),
             'name'         => get_bloginfo('name'),
             'prefill'      => [

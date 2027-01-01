@@ -3,6 +3,7 @@
 namespace RazorpayFluentCart\Subscription;
 
 use FluentCart\App\Models\Subscription;
+use FluentCart\App\Services\DateTime\DateTime;
 use FluentCart\App\Services\Payments\PaymentInstance;
 use FluentCart\Framework\Support\Arr;
 use RazorpayFluentCart\API\RazorpayAPI;
@@ -157,7 +158,7 @@ class RazorpaySubscriptionProcessor
 
         $this->capTotalCountForMandateWindow($subscriptionData, $billingInterval);
 
-        $razorpaySubscription = RazorpayAPI::createRazorpayObject('subscriptions', $subscriptionData);
+        $razorpaySubscription = $this->createRemoteSubscription($transaction, $subscriptionData);
 
         if (is_wp_error($razorpaySubscription)) {
             return $razorpaySubscription;
@@ -284,7 +285,7 @@ class RazorpaySubscriptionProcessor
 
         $this->capTotalCountForMandateWindow($subscriptionData, $billingInterval);
 
-        $razorpaySubscription = RazorpayAPI::createRazorpayObject('subscriptions', $subscriptionData);
+        $razorpaySubscription = $this->createRemoteSubscription($transaction, $subscriptionData);
 
         if (is_wp_error($razorpaySubscription)) {
             return $razorpaySubscription;
@@ -348,6 +349,52 @@ class RazorpaySubscriptionProcessor
                 'is_renewal'       => true,
             ]),
         ];
+    }
+
+    private function createRemoteSubscription($transaction, $subscriptionData)
+    {
+        // Razorpay does not document an expire_by earlier than start_at, so a delayed start
+        // sends none and its time limit stays unknown.
+        $payableUntil = 0;
+        if (empty($subscriptionData['start_at'])) {
+            $payableUntil = time() + RazorpayHelper::CHECKOUT_LIFETIME;
+            $subscriptionData['expire_by'] = $payableUntil;
+        }
+
+        if (!empty($subscriptionData['addons'])) {
+            $subscriptionData['notes']['has_upfront_payment'] = 'yes';
+        }
+
+        // An earlier request may have created a subscription before ids were saved here.
+        $createdAt = DateTime::anyTimeToGmt($transaction->created_at)->getTimestamp();
+        if (Arr::get($transaction->meta ?: [], 'razorpay_checkout_ids') === null && $createdAt < (int) $_SERVER['REQUEST_TIME']) {
+            RazorpayHelper::trackCheckoutId($transaction, 'unknown', 0);
+        }
+
+        // Razorpay can contact the buyer itself, so a subscription whose create reply
+        // was lost may still be paid. This entry stays when that happens.
+        $pendingId = uniqid('pending_');
+        RazorpayHelper::trackCheckoutId($transaction, $pendingId, 0);
+
+        $razorpaySubscription = RazorpayAPI::createRazorpayObject('subscriptions', $subscriptionData);
+
+        if (is_wp_error($razorpaySubscription)) {
+            $httpStatus = (int) Arr::get((array) $razorpaySubscription->get_error_data(), 'status', 0);
+            $isRefused = $httpStatus >= 400 && $httpStatus < 500 && !in_array($httpStatus, [408, 409], true);
+
+            if ($isRefused || $razorpaySubscription->get_error_code() === 'razorpay_auth_error') {
+                RazorpayHelper::trackCheckoutId($transaction, '', 0, $pendingId);
+            }
+
+            return $razorpaySubscription;
+        }
+
+        $subscriptionId = Arr::get((array) $razorpaySubscription, 'id');
+        if ($subscriptionId) {
+            RazorpayHelper::trackCheckoutId($transaction, $subscriptionId, $payableUntil, $pendingId);
+        }
+
+        return $razorpaySubscription;
     }
 
     /**
