@@ -296,7 +296,7 @@ class RazorpayGateway extends AbstractPaymentGateway
             [
                 'handle' => 'fluent-cart-razorpay-custom',
                 'src' => RAZORPAY_FC_PLUGIN_URL . 'assets/razorpay-checkout.js',
-                'version' => RAZORPAY_FC_VERSION,
+                'version' => RAZORPAY_FC_VERSION . '.' . filemtime(RAZORPAY_FC_PLUGIN_DIR . 'assets/razorpay-checkout.js'),
                 'deps' => ['fluent-cart-razorpay-checkout']
             ]
         ];
